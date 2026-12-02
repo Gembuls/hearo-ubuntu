@@ -74,6 +74,31 @@ Buka:
 - Aplikasi: `http://IP_SERVER`
 - Cek API: `http://IP_SERVER/up`
 
+### Kalau port 80 sudah dipakai WordPress
+
+Cek dulu:
+
+```bash
+sudo ss -ltnp | grep ':80 '
+```
+
+Kalau WordPress/Apache/Nginx memakai port 80, **jangan** mematikan WordPress.
+Cukup ubah port Hearo di `.env`:
+
+```env
+WEB_PORT=8080
+APP_URL=http://IP_SERVER:8080
+```
+
+Lalu:
+
+```bash
+./deploy.sh
+```
+
+Akses Hearo di `http://IP_SERVER:8080`. Database & file upload Hearo tetap
+terpisah di volume Docker, jadi tidak mengganggu WordPress.
+
 ## Import data lama (opsional)
 
 Kalau punya dump MySQL dari cPanel:
@@ -164,4 +189,5 @@ docker run --rm -v hearo_app_storage:/data -v "$PWD":/backup alpine \
 | API 500 | `docker compose logs app`, cek `APP_KEY` dan `.env` |
 | DB connection refused | `docker compose ps`, tunggu healthcheck `db` |
 | Upload > 2 MB ditolak | Memang batas aplikasi; lihat bagian batas upload di atas |
-| Port 80 dipakai | Hentikan Apache/Nginx host: `sudo systemctl stop apache2 nginx` |
+| Port 80 dipakai WordPress | Set `WEB_PORT=8080` + `APP_URL=http://IP:8080` di `.env`, lalu `./deploy.sh` |
+| Build gagal di `apt-get` (exit 100) | Cek `df -h` (disk penuh), `free -h` (RAM), lalu build ulang dengan `docker compose build --no-cache --progress=plain app` untuk melihat error aslinya. Dockerfile sudah memakai IPv4 + retry. |

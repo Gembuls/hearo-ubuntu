@@ -52,7 +52,8 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     ports:
-      - "80:80"
+      # Ubah WEB_PORT di .env kalau port 80 sudah dipakai WordPress/Apache/Nginx.
+      - "${WEB_PORT:-80}:80"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # public/ backend di-mount agar SCRIPT_FILENAME Caddy cocok dengan container app

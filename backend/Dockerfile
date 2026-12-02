@@ -6,10 +6,19 @@
 FROM php:8.2-fpm
 
 # Ekstensi yang dibutuhkan Laravel + Termwind (dom) + MySQL + performa (opcache)
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        git unzip libzip-dev libonig-dev libxml2-dev \
-    && docker-php-ext-install pdo_mysql mbstring dom bcmath zip opcache \
-    && rm -rf /var/lib/apt/lists/*
+# - ForceIPv4 + retry: server yang DNS/IPv6-nya bermasalah sering gagal di apt.
+# - Jika masih gagal, lihat error lengkap dengan:
+#     docker compose build --no-cache --progress=plain app
+RUN set -eux; \
+    for attempt in 1 2 3; do \
+        apt-get update -o Acquire::ForceIPv4=true && break; \
+        echo "apt-get update gagal (percobaan ${attempt}), ulangi..."; \
+        sleep 5; \
+    done; \
+    apt-get install -y --no-install-recommends -o Acquire::ForceIPv4=true \
+        git unzip libzip-dev libonig-dev libxml2-dev; \
+    docker-php-ext-install -j"$(nproc)" pdo_mysql mbstring dom bcmath zip opcache; \
+    rm -rf /var/lib/apt/lists/*
 
 # Konfigurasi PHP produksi:
 # - clear_env=no  -> variabel dari env_file/.env Docker terbaca oleh PHP-FPM
