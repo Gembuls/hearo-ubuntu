@@ -1,0 +1,25 @@
+# Konfigurasi & data rahasia (JANGAN di-commit)
+.env
+*.sql
+
+# Dependency & hasil build (Docker yang mengurus)
+backend/vendor/
+backend/node_modules/
+backend/storage/
+backend/bootstrap/cache/*.php
+backend/public/build/
+backend/public/hot
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/.vite/
+
+# Log & file sementara
+*.log
+*.bak-*
+.DS_Store
+.phpunit.result.cache
+
+# Editor
+.idea/
+.vscode/

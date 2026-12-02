@@ -1,0 +1,40 @@
+# ============================================================
+# Hearo - Caddy reverse proxy
+#   /            -> file statis React (hasil build Vite)
+#   /api/* /up   -> PHP-FPM Laravel
+# Akses via IP server (HTTP saja, tanpa HTTPS otomatis).
+# ============================================================
+
+{
+	# Karena diakses lewat IP (bukan domain), matikan HTTPS otomatis.
+	auto_https off
+}
+
+:80 {
+	encode zstd gzip
+
+	# ---- Backend Laravel (API + health check) ----
+	@backend path /api /api/* /up /up/ /sanctum/*
+
+	handle @backend {
+		root * /var/www/html/public
+		php_fastcgi app:9000
+	}
+
+	# ---- Frontend React (SPA) ----
+	handle {
+		root * /srv/frontend
+		try_files {path} /index.html
+		file_server {
+			hide .*
+		}
+	}
+
+	# Header keamanan dasar
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
