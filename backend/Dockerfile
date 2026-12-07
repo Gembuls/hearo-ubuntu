@@ -25,7 +25,10 @@ RUN set -eux; \
 # - batas upload 12M (aplikasi saat ini membatasi materi 2 MB; ceiling ini
 #   sengaja lebih longgar agar mudah dinaikkan nanti)
 # - opcache aktif
-RUN printf '[www]\nclear_env = no\n' > /usr/local/etc/php-fpm.d/zz-hearo-env.conf \
+# - pool "ondemand": proses PHP hanya hidup saat ada request, sehingga RAM
+#   kembali kosong di antara polling. max_children dibatasi 4 agar server
+#   1 GB tidak kehabisan RAM saat banyak siswa membuka dashboard bersamaan.
+RUN printf '[www]\nclear_env = no\npm = ondemand\npm.max_children = 4\npm.process_idle_timeout = 10s\npm.max_requests = 500\n' > /usr/local/etc/php-fpm.d/zz-hearo-env.conf \
     && printf 'upload_max_filesize = 12M\npost_max_size = 12M\nmemory_limit = 256M\n' \
         > /usr/local/etc/php/conf.d/zz-hearo-upload.ini \
     && printf 'opcache.enable = 1\nopcache.memory_consumption = 128\nopcache.max_accelerated_files = 10000\nopcache.validate_timestamps = 1\n' \

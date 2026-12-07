@@ -21,6 +21,12 @@ services:
       MYSQL_USER: ${DB_USERNAME}
       MYSQL_PASSWORD: ${DB_PASSWORD}
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    # Hemat RAM untuk server 1 GB. Buffer pool 256 MB cukup untuk data sekolah;
+    # performance_schema dimatikan karena tidak dipakai aplikasi.
+    command:
+      - --innodb-buffer-pool-size=256M
+      - --performance-schema=OFF
+      - --max-connections=50
     volumes:
       - db_data:/var/lib/mysql
     healthcheck:

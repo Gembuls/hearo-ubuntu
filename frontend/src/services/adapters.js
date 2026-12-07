@@ -1,3 +1,5 @@
+const OPTION_KEYS = ['A', 'B', 'C', 'D', 'E', 'F'];
+
 export function adaptMaterial(material) {
   const createdAt = material.created_at ? new Date(material.created_at) : null;
 
@@ -27,6 +29,60 @@ export function adaptMaterial(material) {
 
 export function adaptQuiz(quiz) {
   const questions = (quiz.soal || []).map((question) => {
+    const rawOptions = Array.isArray(question.opsi_jawaban)
+      ? question.opsi_jawaban
+      : typeof question.opsi_jawaban === 'string'
+        ? (() => {
+            try {
+              const parsed = JSON.parse(question.opsi_jawaban);
+              return Array.isArray(parsed) ? parsed : [];
+            } catch {
+              return [];
+            }
+          })()
+        : [];
+
+    const isMultipleChoice =
+      question.tipe_soal === 'pilihan_ganda' || rawOptions.length > 0;
+
+    if (isMultipleChoice) {
+      const options = rawOptions.map((opt, idx) => {
+        if (opt && typeof opt === 'object') {
+          return {
+            key: opt.key || OPTION_KEYS[idx] || String(idx + 1),
+            text: String(opt.text ?? opt.label ?? opt.value ?? ''),
+          };
+        }
+        return {
+          key: OPTION_KEYS[idx] || String(idx + 1),
+          text: String(opt ?? ''),
+        };
+      });
+
+      const targetAnswer = String(question.kalimat_benar || '').trim();
+      const matchedOption =
+        options.find(
+          (opt) => opt.text.trim().toLowerCase() === targetAnswer.toLowerCase()
+        ) ||
+        options.find(
+          (opt) => opt.key.toUpperCase() === targetAnswer.toUpperCase()
+        ) ||
+        options[0];
+
+      const correctKey = matchedOption?.key || 'A';
+      const correctText = matchedOption?.text || targetAnswer;
+
+      return {
+        id: question.id_soal,
+        type: 'multiple_choice',
+        prompt: question.instruksi,
+        options,
+        correctAnswer: correctKey,
+        correctLabel: correctText,
+        explanation: `Jawaban yang benar adalah ${correctKey}. ${correctText}`,
+      };
+    }
+
     const words = (question.kata_soal || [])
       .slice()
       .sort((a, b) => (a.urutan_benar ?? 0) - (b.urutan_benar ?? 0))

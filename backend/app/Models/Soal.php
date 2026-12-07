@@ -14,10 +14,16 @@ class Soal extends Model
 
     protected $fillable = [
         'id_kuis',
+        'tipe_soal',
         'instruksi',
         'media_url',
         'kalimat_benar',
+        'opsi_jawaban',
         'urutan_soal',
+    ];
+
+    protected $casts = [
+        'opsi_jawaban' => 'array',
     ];
 
     // Relasi ke Kuis

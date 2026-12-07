@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Icon } from '@iconify/react';
 import HearoLogo from '../components/HearoLogo';
-import SibiDictionaryView from '../components/SibiDictionaryView';
 import { apiRequest } from '../services/api';
 import { adaptLearningHistory } from '../services/adapters';
 
@@ -136,7 +135,6 @@ export default function ParentDashboard({ user, onLogout }) {
 
   const navItems = [
     { id: 'beranda', label: 'Beranda', icon: 'lucide:home' },
-    { id: 'kamus-sibi', label: 'Kamus SIBI', icon: 'lucide:book-open' },
     { id: 'riwayat', label: 'Riwayat Belajar', icon: 'lucide:file-edit' },
     { id: 'profil', label: 'Pengaturan & Profil', icon: 'lucide:settings' },
   ];
@@ -269,36 +267,8 @@ export default function ParentDashboard({ user, onLogout }) {
           isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         }`}
       >
-        {/* Bagian Atas: Kontrol Sidebar, Logo & Navigasi (scroll di layar pendek) */}
+        {/* Bagian Atas: Logo, Kontrol Sidebar & Navigasi (scroll di layar pendek) */}
         <div className="w-full flex-1 min-h-0 overflow-y-auto space-y-6">
-          <button
-            type="button"
-            onClick={() => {
-              if (isMobileMenuOpen) {
-                setIsMobileMenuOpen(false);
-              } else {
-                setSidebarExpanded(!sidebarExpanded);
-              }
-            }}
-            title={isSidebarExpanded ? 'Tutup Menu' : 'Perluas Menu'}
-            aria-label={isSidebarExpanded ? 'Tutup menu' : 'Perluas menu'}
-            className={`flex h-10 items-center rounded-xl text-white transition hover:bg-white/20 ${
-              isSidebarExpanded ? 'w-full justify-between px-3 bg-white/10' : 'w-11 mx-auto justify-center bg-white/10'
-            }`}
-          >
-            {isSidebarExpanded ? (
-              <>
-                <span className="inline-flex items-center gap-2 text-xs font-bold">
-                  <Icon icon="lucide:chevrons-left" className="w-4 h-4" />
-                  <span>Tutup Menu</span>
-                </span>
-                <Icon icon="lucide:chevrons-left" className="w-4 h-4 opacity-75" />
-              </>
-            ) : (
-              <Icon icon="lucide:chevrons-right" className="w-4 h-4" />
-            )}
-          </button>
-
           <div
             className={`flex items-center ${
               isSidebarExpanded ? 'px-2 justify-start' : 'justify-center'
@@ -332,6 +302,34 @@ export default function ParentDashboard({ user, onLogout }) {
               </button>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (isMobileMenuOpen) {
+                setIsMobileMenuOpen(false);
+              } else {
+                setSidebarExpanded(!sidebarExpanded);
+              }
+            }}
+            title={isSidebarExpanded ? 'Tutup Menu' : 'Perluas Menu'}
+            aria-label={isSidebarExpanded ? 'Tutup menu' : 'Perluas menu'}
+            className={`flex h-10 items-center rounded-xl text-white transition hover:bg-white/20 ${
+              isSidebarExpanded ? 'w-full justify-between px-3 bg-white/10' : 'w-11 mx-auto justify-center bg-white/10'
+            }`}
+          >
+            {isSidebarExpanded ? (
+              <>
+                <span className="inline-flex items-center gap-2 text-xs font-bold">
+                  <Icon icon="lucide:chevrons-left" className="w-4 h-4" />
+                  <span>Tutup Menu</span>
+                </span>
+                <Icon icon="lucide:chevrons-left" className="w-4 h-4 opacity-75" />
+              </>
+            ) : (
+              <Icon icon="lucide:chevrons-right" className="w-4 h-4" />
+            )}
+          </button>
 
           <nav className="space-y-2 w-full">
             {navItems.map((item) => {
@@ -570,8 +568,6 @@ export default function ParentDashboard({ user, onLogout }) {
               </section>
             </div>
           )}
-
-          {activeNav === 'kamus-sibi' && <SibiDictionaryView />}
 
           {/* ================================================================
               TAB 1: RIWAYAT BELAJAR ANAK

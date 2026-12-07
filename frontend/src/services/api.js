@@ -45,6 +45,49 @@ export async function apiRequest(path, { method = 'GET', body, ...options } = {}
   return payload;
 }
 
+/**
+ * Cek pembaruan konten dengan endpoint ringan /sync.
+ *
+ * Memakai ETag: kalau server membalas 304, tidak ada data yang perlu diunduh
+ * dan frontend tidak perlu memuat ulang materi/kuis.
+ */
+export async function checkForUpdates({ etag, signal } = {}) {
+  const token = getAccessToken();
+  const response = await fetch(`${API_BASE_URL}/sync`, {
+    method: 'GET',
+    cache: 'no-store',
+    headers: {
+      Accept: 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(etag ? { 'If-None-Match': etag } : {}),
+    },
+    signal,
+  });
+
+  if (response.status === 304) {
+    return {
+      unchanged: true,
+      etag: etag || response.headers.get('ETag'),
+      data: null,
+    };
+  }
+
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = new Error(
+      payload?.message || `Gagal memeriksa pembaruan (${response.status}).`
+    );
+    error.status = response.status;
+    throw error;
+  }
+
+  return {
+    unchanged: false,
+    etag: response.headers.get('ETag'),
+    data: payload?.data || null,
+  };
+}
+
 export async function apiFileRequest(path) {
   const token = getAccessToken();
   const response = await fetch(`${API_BASE_URL}${path}`, {

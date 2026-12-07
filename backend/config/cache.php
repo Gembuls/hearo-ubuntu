@@ -19,6 +19,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Short-Lived Cache Store
+    |--------------------------------------------------------------------------
+    |
+    | Dipakai untuk meredam polling /sync. Default "file" agar tidak menambah
+    | beban tulis ke database MySQL di shared hosting. Saat testing, phpunit
+    | mengarahkannya ke "array".
+    |
+    */
+
+    'short_store' => env('SHORT_CACHE_STORE', 'file'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Cache Stores
     |--------------------------------------------------------------------------
     |

@@ -144,7 +144,22 @@ class MateriController extends Controller
             return response()->json(['message' => 'Hanya akun guru atau siswa yang dapat mengakses materi.'], 403);
         }
 
-        $materi = Materi::with(['guru:guru.id_guru,nama', 'kelas:kelas.id_kelas,nama'])
+        // Hanya ambil kolom yang dipakai frontend. Ini mengurangi ukuran
+        // respons dan memori yang dipakai PHP saat banyak siswa membuka kelas.
+        $materi = Materi::query()
+            ->select([
+                'id_materi',
+                'id_guru',
+                'id_kelas',
+                'judul',
+                'deskripsi',
+                'file_path',
+                'file_name',
+                'file_mime',
+                'created_at',
+                'updated_at',
+            ])
+            ->with(['guru:guru.id_guru,nama', 'kelas:kelas.id_kelas,nama'])
             ->whereIn('id_kelas', $kelasIds)
             ->orderByDesc('created_at')
             ->get();

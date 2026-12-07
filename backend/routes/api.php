@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\MateriController;
 use App\Http\Controllers\Api\KamusController;
 use App\Http\Controllers\Api\ValidasiSpokController; // <-- Ini yang tadinya kurang
 use App\Http\Controllers\Api\KelasController;
+use App\Http\Controllers\Api\SyncController;
 
 // ==========================================
 // PUBLIC ROUTES (Bisa diakses tanpa Token)
@@ -85,6 +86,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/favorites', [FavoriteController::class, 'index']);
     Route::post('/favorites', [FavoriteController::class, 'store']);
     Route::delete('/favorites/{id}', [FavoriteController::class, 'destroy']);
+
+    // --- Cek pembaruan konten (polling ringan, bukan WebSocket) ---
+    Route::get('/sync', [SyncController::class, 'index']);
 
     // --- Konten Edukasi & Kamus ---
     Route::get('/kelas', [KelasController::class, 'index']);

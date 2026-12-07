@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Icon } from '@iconify/react';
 import HearoLogo from '../components/HearoLogo';
+import LegalDocumentModal from '../components/LegalDocumentModal';
 import { registerUser } from '../services/api';
 import registerSiswaIllustration from '../assets/register-siswa.png';
 import registerGuruIllustration from '../assets/register-guru.png';
@@ -78,6 +79,7 @@ export default function Register({
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [legalTab, setLegalTab] = useState(null); // null | 'terms' | 'privacy'
 
   const currentRole = ROLE_CONFIG[role];
 
@@ -539,13 +541,29 @@ export default function Register({
                   />
                   <span className="text-[11px] text-slate-500 leading-snug">
                     Saya menyetujui{' '}
-                    <span className="font-bold text-[#007EDA] hover:underline">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setLegalTab('terms');
+                      }}
+                      className="font-bold text-[#007EDA] hover:underline cursor-pointer"
+                    >
                       Ketentuan Layanan
-                    </span>{' '}
+                    </button>{' '}
                     dan{' '}
-                    <span className="font-bold text-[#007EDA] hover:underline">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setLegalTab('privacy');
+                      }}
+                      className="font-bold text-[#007EDA] hover:underline cursor-pointer"
+                    >
                       Kebijakan Privasi
-                    </span>{' '}
+                    </button>{' '}
                     Hearo AI.
                   </span>
                 </label>
@@ -580,6 +598,13 @@ export default function Register({
           </div>
         </div>
       </div>
+
+      {/* Modal Full-Screen Ketentuan Layanan & Kebijakan Privasi */}
+      <LegalDocumentModal
+        activeTab={legalTab}
+        onChangeTab={setLegalTab}
+        onClose={() => setLegalTab(null)}
+      />
     </div>
   );
 }

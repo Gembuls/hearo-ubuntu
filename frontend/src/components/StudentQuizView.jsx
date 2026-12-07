@@ -152,8 +152,22 @@ export default function StudentQuizView({
   const [latestResult, setLatestResult] = useState(null);
 
   useEffect(() => {
-    setQuizzes(initialQuizzes);
-  }, [initialQuizzes]);
+    setQuizzes((current) => {
+      // Jangan ganggu kuis yang sedang dikerjakan / sedang dilihat hasilnya
+      // ketika ada pembaruan konten dari guru di tengah sesi.
+      if (viewMode !== 'list' && activeQuizId) {
+        const active = current.find((quiz) => quiz.id === activeQuizId);
+        if (active) {
+          return initialQuizzes.some((quiz) => quiz.id === activeQuizId)
+            ? initialQuizzes.map((quiz) =>
+                quiz.id === activeQuizId ? active : quiz
+              )
+            : [...initialQuizzes, active];
+        }
+      }
+      return initialQuizzes;
+    });
+  }, [initialQuizzes, viewMode, activeQuizId]);
 
   const activeQuiz = quizzes.find((q) => q.id === activeQuizId) || null;
 

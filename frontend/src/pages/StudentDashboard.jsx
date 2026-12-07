@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '@iconify/react';
 import HearoLogo from '../components/HearoLogo';
 import StudentMateriView from '../components/StudentMateriView';
@@ -6,7 +6,9 @@ import StudentQuizView from '../components/StudentQuizView';
 import StudentRiwayatView from '../components/StudentRiwayatView';
 import StudentProfilView from '../components/StudentProfilView';
 import SibiDictionaryView from '../components/SibiDictionaryView';
+import useRealtimeContent from '../hooks/useRealtimeContent';
 import { apiRequest } from '../services/api';
+import hearoIcon from '../assets/logo-icon.svg';
 import {
   adaptLearningHistory,
   adaptMaterial,
@@ -35,58 +37,123 @@ export default function StudentDashboard({ user, onLogout }) {
   const [classCode, setClassCode] = useState('');
   const [isJoiningClass, setIsJoiningClass] = useState(false);
   const [apiError, setApiError] = useState('');
+  const [isReady, setIsReady] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [liveNotice, setLiveNotice] = useState('');
+  const rawCountsRef = useRef({ materi: 0, kuis: 0 });
+  const noticeTimerRef = useRef(null);
+
+  const loadLearningData = useCallback(async ({ background = false } = {}) => {
+    if (background) setIsRefreshing(true);
+    try {
+      const [
+        classesResponse,
+        materiResponse,
+        quizResponse,
+        historyResponse,
+        parentResponse,
+      ] = await Promise.all([
+        apiRequest('/kelas'),
+        apiRequest('/materi'),
+        apiRequest('/kuis'),
+        apiRequest('/riwayat-belajar'),
+        apiRequest('/siswa/orang-tua'),
+      ]);
+
+      setClasses(classesResponse.data || []);
+      setMaterials((materiResponse.data || []).map(adaptMaterial));
+      const history = (historyResponse.data || []).map(adaptLearningHistory);
+      const latestScoreByQuiz = new Map();
+      history.forEach((attempt) => {
+        if (!latestScoreByQuiz.has(attempt.quizId)) {
+          latestScoreByQuiz.set(attempt.quizId, attempt);
+        }
+      });
+      setQuizzes(
+        (quizResponse.data || [])
+          .map(adaptQuiz)
+          .filter((quiz) => quiz.questions.length > 0)
+          .map((quiz) => {
+            const latestAttempt = latestScoreByQuiz.get(quiz.id);
+            return latestAttempt
+              ? {
+                  ...quiz,
+                  lastScore: latestAttempt.score,
+                  status: latestAttempt.passed ? 'passed' : 'attempted',
+                }
+              : quiz;
+          })
+      );
+      setLearningHistory(history);
+      setConnectedParents((parentResponse.data || []).map((parent) => ({
+        id: parent.id_orang_tua,
+        name: parent.nama,
+        email: parent.email,
+        phone: parent.no_telepon || '',
+      })));
+      rawCountsRef.current = {
+        materi: (materiResponse.data || []).length,
+        kuis: (quizResponse.data || []).length,
+      };
+
+      if (!background) {
+        setApiError('');
+      } else {
+        setApiError((current) =>
+          current.startsWith('Gagal memuat data belajar') ? '' : current
+        );
+      }
+      return true;
+    } catch (error) {
+      if (!background) setApiError(`Gagal memuat data belajar: ${error.message}`);
+      return false;
+    } finally {
+      if (background) setIsRefreshing(false);
+      setIsReady(true);
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    Promise.all([
-      apiRequest('/kelas'),
-      apiRequest('/materi'),
-      apiRequest('/kuis'),
-      apiRequest('/riwayat-belajar'),
-      apiRequest('/siswa/orang-tua'),
-    ])
-      .then(([classesResponse, materiResponse, quizResponse, historyResponse, parentResponse]) => {
-        if (!active) return;
-        setClasses(classesResponse.data || []);
-        setMaterials((materiResponse.data || []).map(adaptMaterial));
-        const history = (historyResponse.data || []).map(adaptLearningHistory);
-        const latestScoreByQuiz = new Map();
-        history.forEach((attempt) => {
-          if (!latestScoreByQuiz.has(attempt.quizId)) {
-            latestScoreByQuiz.set(attempt.quizId, attempt);
-          }
-        });
-        setQuizzes(
-          (quizResponse.data || [])
-            .map(adaptQuiz)
-            .filter((quiz) => quiz.questions.length > 0)
-            .map((quiz) => {
-              const latestAttempt = latestScoreByQuiz.get(quiz.id);
-              return latestAttempt
-                ? {
-                    ...quiz,
-                    lastScore: latestAttempt.score,
-                    status: latestAttempt.passed ? 'passed' : 'attempted',
-                  }
-                : quiz;
-            })
-        );
-        setLearningHistory(history);
-        setConnectedParents((parentResponse.data || []).map((parent) => ({
-          id: parent.id_orang_tua,
-          name: parent.nama,
-          email: parent.email,
-          phone: parent.no_telepon || '',
-        })));
-      })
-      .catch((error) => {
-        if (active) setApiError(`Gagal memuat data belajar: ${error.message}`);
-      });
+    loadLearningData();
+  }, [loadLearningData]);
 
-    return () => {
-      active = false;
-    };
+  useEffect(() => () => {
+    if (noticeTimerRef.current) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
   }, []);
+
+  const handleRealtimeChange = useCallback(async (changes, _data, reason) => {
+    const success = await loadLearningData({ background: true });
+    if (!success) return false;
+
+    // Pemeriksaan pertama hanya menyamakan baseline; jangan tampilkan toast.
+    if (reason === 'baseline') return true;
+
+    const labels = [];
+    if (changes?.materi) labels.push('materi');
+    if (changes?.kuis) labels.push('kuis');
+    const label = labels.length === 2
+      ? 'Materi dan kuis baru'
+      : labels[0] === 'kuis'
+        ? 'Kuis baru'
+        : 'Materi baru';
+
+    setLiveNotice(`${label} sudah ditambahkan. Halaman ini diperbarui otomatis.`);
+    if (noticeTimerRef.current) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => setLiveNotice(''), 8000);
+    return true;
+  }, [loadLearningData]);
+
+  useRealtimeContent({
+    enabled: isReady,
+    onContentChange: handleRealtimeChange,
+    getSnapshot: () => rawCountsRef.current,
+    // Lebih responsif saat siswa sedang membuka kelas, lebih hemat di menu lain.
+    intervalMs: activeMenu === 'kelas' ? 10000 : 30000,
+  });
 
   // State interaktif untuk Hearo Refine Studio (Koreksi SPOK)
   const [signInput, setSignInput] = useState('');
@@ -164,6 +231,17 @@ export default function StudentDashboard({ user, onLogout }) {
       illustration: 'kamus',
     },
     {
+      id: 'refine',
+      badge: 'Koreksi SPOK',
+      badgeIcon: 'lucide:sparkles',
+      badgeColor: 'text-[#B45309]',
+      cardBg: 'bg-gradient-to-br from-[#FEF9C3] via-[#FDE68A]/70 to-[#FFFBEB]',
+      title: 'Hearo Refine',
+      description:
+        'Susun dan rapikan kalimat bahasa isyaratmu menjadi pola struktur SPOK yang tepat dan mudah dipahami.',
+      illustration: 'refine',
+    },
+    {
       id: 'kelas',
       badge: 'Belajar Terintegrasi',
       badgeIcon: 'lucide:layers',
@@ -229,12 +307,9 @@ export default function StudentDashboard({ user, onLogout }) {
       setSelectedClassId(String(response.data.id_kelas));
       setClassTab('stream');
       setActiveMenu('kelas');
-      const [materiResponse, quizResponse] = await Promise.all([
-        apiRequest('/materi'),
-        apiRequest('/kuis'),
-      ]);
-      setMaterials((materiResponse.data || []).map(adaptMaterial));
-      setQuizzes((quizResponse.data || []).map(adaptQuiz).filter((quiz) => quiz.questions.length > 0));
+      // Muat ulang seluruh data kelas (sekaligus memperbarui pembanding
+      // realtime) supaya materi/kuis kelas baru langsung terlihat.
+      await loadLearningData({ background: true });
       setClassCode('');
     } catch (error) {
       setApiError(`Gagal bergabung ke kelas: ${error.message}`);
@@ -289,19 +364,23 @@ export default function StudentDashboard({ user, onLogout }) {
                 <HearoLogo variant="transparent" className="h-9" />
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMenu('beranda');
-                  setIsSidebarCollapsed(false);
-                  setIsMobileMenuOpen(false);
-                }}
-                aria-label="Kembali ke Beranda"
-                title="Kembali ke Beranda"
-                className="w-11 h-11 rounded-2xl bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer transition"
-              >
-                <Icon icon="lucide:ear" className="w-6 h-6 text-[#FCD34D]" />
-              </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveMenu('beranda');
+                setIsSidebarCollapsed(false);
+                setIsMobileMenuOpen(false);
+              }}
+              aria-label="Kembali ke Beranda"
+              title="Kembali ke Beranda"
+              className="w-11 h-11 rounded-2xl bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer transition"
+            >
+              <img
+                src={hearoIcon}
+                alt="Hearo"
+                className="w-7 h-7 object-contain"
+              />
+            </button>
             )}
           </div>
 
@@ -317,7 +396,7 @@ export default function StudentDashboard({ user, onLogout }) {
             title={isSidebarExpanded ? 'Tutup Menu' : 'Buka Menu'}
             aria-label={isSidebarExpanded ? 'Tutup menu' : 'Buka menu'}
             aria-expanded={isSidebarExpanded}
-            className={`w-full flex items-center ${
+            className={`mb-3 w-full flex items-center ${
               isSidebarExpanded
                 ? 'justify-between px-4 py-2.5'
                 : 'w-11 h-10 mx-auto justify-center'
@@ -374,7 +453,7 @@ export default function StudentDashboard({ user, onLogout }) {
                   )}
                 </button>
               );
-              })}
+            })}
           </nav>
         </div>
 
@@ -399,7 +478,7 @@ export default function StudentDashboard({ user, onLogout }) {
 
       {/* ================= 2. KONTEN UTAMA KANAN ================= */}
       <div className="flex-1 flex flex-col min-w-0 w-full">
-       {/* Top Header Bar */}
+        {/* Top Header Bar */}
         <header className="bg-white border-b border-slate-200/80 px-3 sm:px-5 md:px-8 py-3 sm:py-4 flex items-center justify-between gap-3 shrink-0">
           {/* Kiri: Judul & Subjudul Halaman */}
           <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -478,350 +557,401 @@ export default function StudentDashboard({ user, onLogout }) {
             )}
           </div>
         </header>
-       {/* Isi Halaman Berdasarkan Menu Aktif */}
-      <main
-        className={`flex-1 overflow-y-auto ${
-          activeMenu === 'kelas' && classTab === 'materi' ? 'bg-white' : 'bg-[#F3F7FC]'
-        } p-4 sm:p-6 md:p-8`}
-      >
-        {apiError && (
-          <p role="alert" className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            {apiError}
-          </p>
-        )}
-        {(activeMenu === 'beranda' || activeMenu === 'refine') && (
-          <>
-            {activeMenu === 'beranda' && (
-              <>
-           {/* -------- SECTION A: BANNER SAPAAN & CAPAIAN MINGGUAN -------- */}
-              <section className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 md:p-8 relative overflow-hidden flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-                <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-[#007EDA]"></div>
 
-                {/* Sisi Kiri: Sapaan & Deskripsi */}
-                <div className="flex-1 space-y-3 pl-2">
-                  <h2 className="text-2xl md:text-[28px] font-extrabold text-[#102A43] leading-tight">
-                    Halo, {firstName}! Siap belajar
-                    <br className="hidden sm:inline" /> hari ini?
-                  </h2>
+        {/* Isi Halaman Berdasarkan Menu Aktif */}
+        <main
+          className={`flex-1 overflow-y-auto ${
+            activeMenu === 'kelas' && classTab === 'materi' ? 'bg-white' : 'bg-[#F3F7FC]'
+          } p-4 sm:p-6 md:p-8 space-y-6`}
+        >
+          {apiError && (
+            <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              {apiError}
+            </p>
+          )}
+          {liveNotice && (
+            <div
+              role="status"
+              className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+            >
+              <span className="flex items-center gap-2">
+                <Icon icon="lucide:refresh-cw" className="h-4 w-4 shrink-0 text-emerald-600" />
+                <span>{liveNotice}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setLiveNotice('')}
+                aria-label="Tutup notifikasi"
+                className="rounded-lg p-1 text-emerald-700 hover:bg-emerald-100"
+              >
+                <Icon icon="lucide:x" className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+          {isRefreshing && (
+            <p className="flex items-center gap-2 text-xs font-semibold text-[#007EDA]">
+              <Icon icon="lucide:loader-circle" className="h-3.5 w-3.5 animate-spin" />
+              Memperbarui konten kelas...
+            </p>
+          )}
+          {(activeMenu === 'beranda' || activeMenu === 'refine') && (
+            <>
+              {activeMenu === 'beranda' && (
+                <>
+                  {/* -------- SECTION A: BANNER SAPAAN & CAPAIAN MINGGUAN -------- */}
+                  <section className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 md:p-8 relative overflow-hidden flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+                    <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-[#007EDA]"></div>
 
-                  <div>
-                    <span className="inline-flex items-center gap-1.5 bg-[#FCD34D] text-[#102A43] text-xs font-extrabold px-3 py-1 rounded-full">
-                      <Icon icon="lucide:award" className="w-3.5 h-3.5" />
-                      <span>Siswa Hearo</span>
-                    </span>
-                  </div>
+                    {/* Sisi Kiri: Sapaan & Deskripsi */}
+                    <div className="flex-1 space-y-3 pl-2">
+                      <h2 className="text-2xl md:text-[28px] font-extrabold text-[#102A43] leading-tight">
+                        Halo, {firstName}! Siap belajar
+                        <br className="hidden sm:inline" /> hari ini?
+                      </h2>
 
-                  <p className="text-xs md:text-sm text-slate-600 max-w-md leading-relaxed">
-                    Buka kelas untuk melanjutkan materi dan kuis yang dibagikan oleh gurumu.
-                  </p>
-                </div>
-
-                <div className="flex w-full shrink-0 items-center gap-4 rounded-2xl border border-slate-200/90 bg-[#F8FAFC] p-5 md:w-[355px] lg:w-[380px]">
-                  <div
-                    role="img"
-                    aria-label={`Persentase kelulusan kuis ${masteryPercent}%`}
-                    className="grid h-20 w-20 shrink-0 place-items-center rounded-full"
-                    style={{
-                      background: `conic-gradient(#007EDA ${masteryPercent}%, #E2E8F0 ${masteryPercent}% 100%)`,
-                    }}
-                  >
-                    <div className="grid h-16 w-16 place-items-center rounded-full bg-white text-sm font-extrabold text-[#102A43]">
-                      {masteryPercent}%
-                    </div>
-                  </div>
-                  <div className="min-w-0 space-y-1">
-                    <p className="text-xs font-bold text-[#102A43]">Capaian Kuis</p>
-                    <p className="text-[11px] text-slate-500">
-                      {passedQuizCount} dari {learningHistory.length} kuis lulus
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      Rata-rata nilai {averageQuizScore}/100
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      Bergabung di {classes.length} kelas
-                    </p>
-                  </div>
-                </div>
-              </section>
-              </>
-            )}
-
-            {/* -------- SECTION B: HEARO REFINE STUDIO -------- */}
-            {activeMenu === 'refine' && (
-              <section className="space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <h3 className="text-lg md:text-xl font-extrabold text-[#102A43]">
-                        Hearo Refine Studio
-                      </h3>
-                      <span className="inline-flex items-center gap-1 bg-[#E0F2FE] border border-[#BAE6FD] text-[#007EDA] text-[11px] font-bold px-3 py-1 rounded-full">
-                        <Icon icon="lucide:sparkles" className="w-3 h-3" />
-                        <span>Analisis Struktur SPOK</span>
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Susun kata sesuai pola SPOK tanpa mengubah kata yang dimasukkan.
-                    </p>
-                  </div>
-
-                </div>
-
-                <div
-                  className={`grid grid-cols-1 ${
-                    refinedResult ? 'lg:grid-cols-2' : ''
-                  } gap-6 items-stretch`}
-                >
-                  {/* KOLOM KIRI: CARD INPUT KALIMAT ISYARAT */}
-                  <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 md:p-6 flex flex-col justify-between space-y-4">
-                    <div className="space-y-4">
-                      <div className="flex items-center gap-2 text-xs font-bold text-[#102A43]">
-                        <Icon
-                          icon="lucide:square-pen"
-                          className="w-4 h-4 text-[#007EDA]"
-                        />
-                        <span>Input Kalimat Isyarat</span>
-                      </div>
-
-                      <div className="relative">
-                        <textarea
-                          rows={4}
-                          value={signInput}
-                          onChange={(e) => setSignInput(e.target.value)}
-                          placeholder="Ketik susunan kata isyarat di sini (cth: ibu pasar pergi)..."
-                          className="w-full bg-[#F8FAFC] border border-slate-200/90 rounded-xl p-4 pr-11 text-sm font-medium text-[#102A43] placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#007EDA]/40 focus:bg-white transition resize-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSignInput('');
-                            setRefinedResult(null);
-                          }}
-                          title="Hapus teks & reset"
-                          className="absolute top-3.5 right-3.5 w-6 h-6 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-400 hover:text-slate-600 flex items-center justify-center transition cursor-pointer"
-                        >
-                          <Icon icon="lucide:x" className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-
-                      <div className="bg-[#F8FAFC] border border-slate-200/90 rounded-xl px-4 py-3 flex items-center gap-2.5">
-                        <Icon
-                          icon="lucide:info"
-                          className="w-4 h-4 text-slate-400 shrink-0"
-                        />
-                        <div className="text-xs leading-relaxed">
-                          <span className="text-slate-600 font-medium">
-                            Format Isyarat Terdeteksi:{' '}
-                          </span>
-                          <span className="font-bold text-[#007EDA]">
-                            {refinedResult
-                              ? refinedResult.detectedFormat
-                              : 'Belum dianalisis'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleRefineSentence}
-                      disabled={isRefining}
-                      className="w-full py-3.5 bg-[#007EDA] hover:bg-[#0066B2] disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-bold rounded-xl shadow-sm flex items-center justify-center gap-2 transition active:scale-[0.99] cursor-pointer"
-                    >
-                      <Icon icon="lucide:sparkles" className="w-4 h-4" />
-                      <span>{isRefining ? 'Memproses...' : 'Perbaiki Kalimat'}</span>
-                    </button>
-                  </div>
-
-                  {/* KOLOM KANAN: CARD KUNING HASIL KOREKSI SPOK */}
-                  {refinedResult && (
-                    <div className="bg-[#FEF9C3] border border-[#FDE047] rounded-2xl shadow-xs p-5 md:p-6 flex flex-col justify-between space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className={`bg-white border text-xs font-extrabold px-3.5 py-1 rounded-full inline-flex items-center gap-1.5 shadow-2xs ${
-                          refinedResult.statusBaku
-                            ? 'border-emerald-400 text-emerald-600'
-                            : 'border-sky-400 text-sky-700'
-                        }`}>
-                          <Icon
-                            icon={refinedResult.statusBaku ? 'lucide:check' : 'lucide:arrow-right'}
-                            className="w-3.5 h-3.5 stroke-[2.5]"
-                          />
-                          <span>
-                            {refinedResult.statusBaku
-                              ? 'Susunan sudah SPOK'
-                              : 'Susunan disesuaikan ke SPOK'}
-                          </span>
-                        </span>
-
-                        <span className="bg-[#FDE68A] border border-amber-300/80 text-[#92400E] text-xs font-extrabold px-3.5 py-1 rounded-full">
-                        {refinedResult.message}
-                        </span>
-                      </div>
-
-                      <div className="bg-[#FEFCE8]/90 border border-[#FDE047] rounded-xl p-5 space-y-3">
-                        <div className="text-[11px] font-bold tracking-wider uppercase text-slate-500 flex items-center gap-2">
-                          <span>INPUT ASLI:</span>
-                          <span className="font-medium line-through text-slate-400 text-xs">
-                            {refinedResult.original}
-                          </span>
-                        </div>
-
-                        <div className="text-2xl md:text-[26px] font-extrabold text-[#102A43] tracking-tight leading-snug">
-                          {refinedResult.corrected}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          {refinedResult.tags.map((tag, idx) => (
-                            <span
-                              key={idx}
-                              className={`${SPOK_TAG_COLORS[tag.role] || 'bg-slate-500'} text-white text-[11px] font-bold px-2.5 py-1 rounded-md shadow-2xs`}
-                            >
-                              {tag.label}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
-                        {refinedResult.words.map((word, idx) => (
-                          <span
-                            key={idx}
-                            className="bg-white border border-[#FCD34D] text-[#102A43] text-xs font-extrabold px-4 py-2 rounded-lg shadow-2xs"
-                          >
-                            {word}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </section>
-            )}
-
-            {activeMenu === 'beranda' && (
-              <>
-              {/* -------- SECTION C: JELAJAHI MODUL BELAJAR -------- */}
-              <section className="space-y-4 pb-6">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-lg md:text-xl font-extrabold text-[#102A43]">
-                    Jelajahi Modul Belajar
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedClassId('');
-                      setActiveMenu('kelas');
-                    }}
-                    className="text-xs font-bold text-[#007EDA] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>Lihat Semua Kurikulum</span>
-                    <Icon icon="lucide:chevron-right" className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  {learningModules.map((mod) => (
-                    <div
-                      key={mod.id}
-                      className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex flex-col justify-between hover:shadow-md transition"
-                    >
                       <div>
-                        <div
-                          className={`h-44 ${mod.cardBg} rounded-xl relative overflow-hidden p-4 flex flex-col justify-between border border-slate-100`}
-                        >
-                          <div className="self-start bg-white/95 backdrop-blur-xs px-3 py-1 rounded-full shadow-xs inline-flex items-center gap-1.5">
-                            <Icon
-                              icon={mod.badgeIcon}
-                              className={`w-3.5 h-3.5 ${mod.badgeColor}`}
-                            />
-                            <span
-                              className={`text-[11px] font-extrabold ${mod.badgeColor}`}
-                            >
-                              {mod.badge}
-                            </span>
-                          </div>
+                        <span className="inline-flex items-center gap-1.5 bg-[#FCD34D] text-[#102A43] text-xs font-extrabold px-3 py-1 rounded-full">
+                          <Icon icon="lucide:award" className="w-3.5 h-3.5" />
+                          <span>Siswa Hearo</span>
+                        </span>
+                      </div>
 
-                          <div className="flex items-center justify-center my-auto">
-                            {mod.illustration === 'kamus' && (
-                              <div className="flex items-center gap-2 bg-white/80 px-4 py-3 rounded-2xl shadow-xs border border-white">
-                                <Icon
-                                  icon="noto:open-book"
-                                  className="w-12 h-12"
-                                />
-                                <div className="grid grid-cols-3 gap-1 text-[10px] font-extrabold text-[#007EDA]">
-                                  <span className="bg-[#EEF4FF] px-1.5 py-0.5 rounded">
-                                    A 🤟
-                                  </span>
-                                  <span className="bg-[#EEF4FF] px-1.5 py-0.5 rounded">
-                                    B ✋
-                                  </span>
-                                  <span className="bg-[#EEF4FF] px-1.5 py-0.5 rounded">
-                                    C 🤏
-                                  </span>
-                                  <span className="bg-[#FEF9C3] px-1.5 py-0.5 rounded text-[#102A43]">
-                                    SIBI
-                                  </span>
-                                  <span className="bg-[#FEF9C3] px-1.5 py-0.5 rounded text-[#102A43] col-span-2 text-center">
-                                    BISINDO
-                                  </span>
-                                </div>
-                              </div>
-                            )}
+                      <p className="text-xs md:text-sm text-slate-600 max-w-md leading-relaxed">
+                        Buka kelas untuk melanjutkan materi dan kuis yang dibagikan oleh gurumu.
+                      </p>
+                    </div>
 
-                            {mod.illustration === 'materi' && (
-                              <div className="bg-white/90 px-4 py-3 rounded-2xl shadow-xs border border-white flex items-center gap-3">
-                                <Icon
-                                  icon="noto:woman-teacher-light-skin-tone"
-                                  className="w-12 h-12"
-                                />
-                                <div className="space-y-1">
-                                  <div className="flex gap-1">
-                                    <span className="px-2 py-0.5 rounded bg-[#007EDA] text-white text-[10px] font-bold">
-                                      S
-                                    </span>
-                                    <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
-                                      P
-                                    </span>
-                                    <span className="px-2 py-0.5 rounded bg-[#FCD34D] text-[#102A43] text-[10px] font-bold">
-                                      O
-                                    </span>
-                                    <span className="px-2 py-0.5 rounded bg-slate-700 text-white text-[10px] font-bold">
-                                      K
-                                    </span>
-                                  </div>
-                                  <p className="text-[10px] font-semibold text-slate-600">
-                                    Tata Bahasa Baku
-                                  </p>
-                                </div>
-                              </div>
-                            )}
+                    <div className="flex w-full shrink-0 items-center gap-4 rounded-2xl border border-slate-200/90 bg-[#F8FAFC] p-5 md:w-[355px] lg:w-[380px]">
+                      <div
+                        role="img"
+                        aria-label={`Persentase kelulusan kuis ${masteryPercent}%`}
+                        className="grid h-20 w-20 shrink-0 place-items-center rounded-full"
+                        style={{
+                          background: `conic-gradient(#007EDA ${masteryPercent}%, #E2E8F0 ${masteryPercent}% 100%)`,
+                        }}
+                      >
+                        <div className="grid h-16 w-16 place-items-center rounded-full bg-white text-sm font-extrabold text-[#102A43]">
+                          {masteryPercent}%
+                        </div>
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <p className="text-xs font-bold text-[#102A43]">Capaian Kuis</p>
+                        <p className="text-[11px] text-slate-500">
+                          {passedQuizCount} dari {learningHistory.length} kuis lulus
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Rata-rata nilai {averageQuizScore}/100
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Bergabung di {classes.length} kelas
+                        </p>
+                      </div>
+                    </div>
+                  </section>
+                </>
+              )}
 
-                          </div>
+              {/* -------- SECTION B: HEARO REFINE STUDIO -------- */}
+              {activeMenu === 'refine' && (
+                <section className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <h3 className="text-lg md:text-xl font-extrabold text-[#102A43]">
+                          Hearo Refine Studio
+                        </h3>
+                        <span className="inline-flex items-center gap-1 bg-[#E0F2FE] border border-[#BAE6FD] text-[#007EDA] text-[11px] font-bold px-3 py-1 rounded-full">
+                          <Icon icon="lucide:sparkles" className="w-3 h-3" />
+                          <span>Analisis Struktur SPOK</span>
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Susun kata sesuai pola SPOK tanpa mengubah kata yang dimasukkan.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div
+                    className={`grid grid-cols-1 ${
+                      refinedResult ? 'lg:grid-cols-2' : ''
+                    } gap-6 items-stretch`}
+                  >
+                    {/* KOLOM KIRI: CARD INPUT KALIMAT ISYARAT */}
+                    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 md:p-6 flex flex-col justify-between space-y-4">
+                      <div className="space-y-4">
+                        <div className="flex items-center gap-2 text-xs font-bold text-[#102A43]">
+                          <Icon
+                            icon="lucide:square-pen"
+                            className="w-4 h-4 text-[#007EDA]"
+                          />
+                          <span>Input Kalimat Isyarat</span>
                         </div>
 
-                        <h4 className="text-base font-extrabold text-[#102A43] mt-4">
-                          {mod.title}
-                        </h4>
-                        <p className="text-xs text-slate-500 leading-relaxed mt-2">
-                          {mod.description}
-                        </p>
+                        <div className="relative">
+                          <textarea
+                            rows={4}
+                            value={signInput}
+                            onChange={(e) => setSignInput(e.target.value)}
+                            placeholder="Ketik susunan kata isyarat di sini (cth: ibu pasar pergi)..."
+                            className="w-full bg-[#F8FAFC] border border-slate-200/90 rounded-xl p-4 pr-11 text-sm font-medium text-[#102A43] placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#007EDA]/40 focus:bg-white transition resize-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSignInput('');
+                              setRefinedResult(null);
+                            }}
+                            title="Hapus teks & reset"
+                            className="absolute top-3.5 right-3.5 w-6 h-6 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-400 hover:text-slate-600 flex items-center justify-center transition cursor-pointer"
+                          >
+                            <Icon icon="lucide:x" className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="bg-[#F8FAFC] border border-slate-200/90 rounded-xl px-4 py-3 flex items-center gap-2.5">
+                          <Icon
+                            icon="lucide:info"
+                            className="w-4 h-4 text-slate-400 shrink-0"
+                          />
+                          <div className="text-xs leading-relaxed">
+                            <span className="text-slate-600 font-medium">
+                              Format Isyarat Terdeteksi:{' '}
+                            </span>
+                            <span className="font-bold text-[#007EDA]">
+                              {refinedResult
+                                ? refinedResult.detectedFormat
+                                : 'Belum dianalisis'}
+                            </span>
+                          </div>
+                        </div>
                       </div>
 
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelectedClassId('');
-                          setActiveMenu(mod.id === 'kamus' ? 'kamus' : 'kelas');
-                        }}
-                        className="mt-5 w-full py-3 px-5 bg-[#007EDA] hover:bg-[#0066B2] text-white text-xs font-bold rounded-xl flex items-center justify-between transition cursor-pointer"
+                        onClick={handleRefineSentence}
+                        disabled={isRefining}
+                        className="w-full py-3.5 bg-[#007EDA] hover:bg-[#0066B2] disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-bold rounded-xl shadow-sm flex items-center justify-center gap-2 transition active:scale-[0.99] cursor-pointer"
                       >
-                        <span>Masuk Fitur</span>
-                        <Icon icon="lucide:arrow-right" className="w-4 h-4" />
+                        <Icon icon="lucide:sparkles" className="w-4 h-4" />
+                        <span>{isRefining ? 'Memproses...' : 'Perbaiki Kalimat'}</span>
                       </button>
                     </div>
-                  ))}
-                </div>
-              </section>
+
+                    {/* KOLOM KANAN: CARD KUNING HASIL KOREKSI SPOK */}
+                    {refinedResult && (
+                      <div className="bg-[#FEF9C3] border border-[#FDE047] rounded-2xl shadow-xs p-5 md:p-6 flex flex-col justify-between space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className={`bg-white border text-xs font-extrabold px-3.5 py-1 rounded-full inline-flex items-center gap-1.5 shadow-2xs ${
+                            refinedResult.statusBaku
+                              ? 'border-emerald-400 text-emerald-600'
+                              : 'border-sky-400 text-sky-700'
+                          }`}>
+                            <Icon
+                              icon={refinedResult.statusBaku ? 'lucide:check' : 'lucide:arrow-right'}
+                              className="w-3.5 h-3.5 stroke-[2.5]"
+                            />
+                            <span>
+                              {refinedResult.statusBaku
+                                ? 'Susunan sudah SPOK'
+                                : 'Susunan disesuaikan ke SPOK'}
+                            </span>
+                          </span>
+
+                          <span className="bg-[#FDE68A] border border-amber-300/80 text-[#92400E] text-xs font-extrabold px-3.5 py-1 rounded-full">
+                            {refinedResult.message}
+                          </span>
+                        </div>
+
+                        <div className="bg-[#FEFCE8]/90 border border-[#FDE047] rounded-xl p-5 space-y-3">
+                          <div className="text-[11px] font-bold tracking-wider uppercase text-slate-500 flex items-center gap-2">
+                            <span>INPUT ASLI:</span>
+                            <span className="font-medium line-through text-slate-400 text-xs">
+                              {refinedResult.original}
+                            </span>
+                          </div>
+
+                          <div className="text-2xl md:text-[26px] font-extrabold text-[#102A43] tracking-tight leading-snug">
+                            {refinedResult.corrected}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {refinedResult.tags.map((tag, idx) => (
+                              <span
+                                key={idx}
+                                className={`${SPOK_TAG_COLORS[tag.role] || 'bg-slate-500'} text-white text-[11px] font-bold px-2.5 py-1 rounded-md shadow-2xs`}
+                              >
+                                {tag.label}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                          {refinedResult.words.map((word, idx) => (
+                            <span
+                              key={idx}
+                              className="bg-white border border-[#FCD34D] text-[#102A43] text-xs font-extrabold px-4 py-2 rounded-lg shadow-2xs"
+                            >
+                              {word}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {activeMenu === 'beranda' && (
+                <>
+                  {/* -------- SECTION C: JELAJAHI MODUL BELAJAR -------- */}
+                  <section className="space-y-4 pb-6">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-lg md:text-xl font-extrabold text-[#102A43]">
+                        Jelajahi Modul Belajar
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedClassId('');
+                          setActiveMenu('kelas');
+                        }}
+                        className="text-xs font-bold text-[#007EDA] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>Lihat Semua Kurikulum</span>
+                        <Icon icon="lucide:chevron-right" className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                      {learningModules.map((mod) => (
+                        <div
+                          key={mod.id}
+                          className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex flex-col justify-between hover:shadow-md transition"
+                        >
+                          <div>
+                            <div
+                              className={`h-44 ${mod.cardBg} rounded-xl relative overflow-hidden p-4 flex flex-col justify-between border border-slate-100`}
+                            >
+                              <div className="self-start bg-white/95 backdrop-blur-xs px-3 py-1 rounded-full shadow-xs inline-flex items-center gap-1.5">
+                                <Icon
+                                  icon={mod.badgeIcon}
+                                  className={`w-3.5 h-3.5 ${mod.badgeColor}`}
+                                />
+                                <span
+                                  className={`text-[11px] font-extrabold ${mod.badgeColor}`}
+                                >
+                                  {mod.badge}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center justify-center my-auto">
+                                {mod.illustration === 'kamus' && (
+                                  <div className="flex items-center gap-2 bg-white/80 px-4 py-3 rounded-2xl shadow-xs border border-white">
+                                    <Icon
+                                      icon="noto:open-book"
+                                      className="w-12 h-12"
+                                    />
+                                    <div className="grid grid-cols-3 gap-1 text-[10px] font-extrabold text-[#007EDA]">
+                                      <span className="bg-[#EEF4FF] px-1.5 py-0.5 rounded">
+                                        A 🤟
+                                      </span>
+                                      <span className="bg-[#EEF4FF] px-1.5 py-0.5 rounded">
+                                        B ✋
+                                      </span>
+                                      <span className="bg-[#EEF4FF] px-1.5 py-0.5 rounded">
+                                        C 🤏
+                                      </span>
+                                      <span className="bg-[#FEF9C3] px-1.5 py-0.5 rounded text-[#102A43]">
+                                        SIBI
+                                      </span>
+                                      <span className="bg-[#FEF9C3] px-1.5 py-0.5 rounded text-[#102A43] col-span-2 text-center">
+                                        BISINDO
+                                      </span>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {mod.illustration === 'refine' && (
+                                  <div className="bg-white/90 px-4 py-3 rounded-2xl shadow-xs border border-white flex items-center gap-3">
+                                    <div className="w-11 h-11 rounded-xl bg-[#FEF3C7] text-[#D97706] flex items-center justify-center shrink-0">
+                                      <Icon icon="lucide:sparkles" className="w-6 h-6" />
+                                    </div>
+                                    <div className="space-y-1.5">
+                                      <div className="flex items-center gap-1 text-[10px] font-extrabold">
+                                        <span className="px-2 py-0.5 rounded bg-[#007EDA] text-white">
+                                          S
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded bg-[#16A34A] text-white">
+                                          P
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded bg-[#EA580C] text-white">
+                                          O
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded bg-[#9333EA] text-white">
+                                          K
+                                        </span>
+                                      </div>
+                                      <p className="text-[10px] font-semibold text-slate-600">
+                                        Susun Kalimat Baku
+                                      </p>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {mod.illustration === 'materi' && (
+                                  <div className="bg-white/90 px-4 py-3 rounded-2xl shadow-xs border border-white flex items-center gap-3">
+                                    <Icon
+                                      icon="noto:woman-teacher-light-skin-tone"
+                                      className="w-12 h-12"
+                                    />
+                                    <div className="space-y-1">
+                                      <div className="flex gap-1">
+                                        <span className="px-2 py-0.5 rounded bg-[#007EDA] text-white text-[10px] font-bold">
+                                          S
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
+                                          P
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded bg-[#FCD34D] text-[#102A43] text-[10px] font-bold">
+                                          O
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded bg-slate-700 text-white text-[10px] font-bold">
+                                          K
+                                        </span>
+                                      </div>
+                                      <p className="text-[10px] font-semibold text-slate-600">
+                                        Tata Bahasa Baku
+                                      </p>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            <h4 className="text-base font-extrabold text-[#102A43] mt-4">
+                              {mod.title}
+                            </h4>
+                            <p className="text-xs text-slate-500 leading-relaxed mt-2">
+                              {mod.description}
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedClassId('');
+                              setActiveMenu(mod.id);
+                            }}
+                            className="mt-5 w-full py-3 px-5 bg-[#007EDA] hover:bg-[#0066B2] text-white text-xs font-bold rounded-xl flex items-center justify-between transition cursor-pointer"
+                          >
+                            <span>Masuk Fitur</span>
+                            <Icon icon="lucide:arrow-right" className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
                 </>
               )}
             </>
@@ -1059,10 +1189,7 @@ export default function StudentDashboard({ user, onLogout }) {
             />
           )}
         </main>
-
-
       </div>
-
     </div>
   );
 }

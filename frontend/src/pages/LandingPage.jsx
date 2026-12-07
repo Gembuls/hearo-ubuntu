@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Icon } from '@iconify/react';
 import HearoLogo from '../components/HearoLogo';
+import mobileAppImg from '../assets/mobile-app.png';
 
 // Otomatis memuat seluruh gambar kamus dari src/assets/sibi/
 const sibiModules = import.meta.glob(
@@ -301,6 +302,82 @@ const STEPS = [
   },
 ];
 
+const PRIVACY_ITEMS = [
+  {
+    number: '01',
+    icon: 'lucide:database',
+    title: 'Data yang kami kumpulkan',
+    description:
+      'Data akun (nama, email), konten yang kamu kirim, data pemakaian, data perangkat, dan data pembayaran jika ada. Semuanya hanya untuk menjalankan, mengamankan, dan memperbaiki layanan.',
+  },
+  {
+    number: '02',
+    icon: 'lucide:brain',
+    title: 'Melatih model',
+    description:
+      'Konten kamu tidak dipakai untuk melatih model kami secara publik, atau hanya dipakai setelah dianonimkan dan bisa ditolak lewat pengaturan.',
+  },
+  {
+    number: '03',
+    icon: 'lucide:share-2',
+    title: 'Berbagi data',
+    description:
+      'Kami tidak menjual datamu. Data hanya dibagikan ke penyedia layanan yang membantu kami, ke pihak berwenang jika diwajibkan hukum, atau dengan persetujuanmu.',
+  },
+  {
+    number: '04',
+    icon: 'lucide:shield',
+    title: 'Keamanan dan penyimpanan',
+    description:
+      'Kami melindungi data dengan langkah yang wajar. Data disimpan selama akunmu aktif atau selama diperlukan, lalu dihapus atau dianonimkan.',
+  },
+  {
+    number: '05',
+    icon: 'lucide:landmark',
+    title: 'Hakmu',
+    description:
+      'Sesuai UU PDP (UU No. 27 Tahun 2022), kamu bisa mengakses, memperbaiki, atau meminta penghapusan datamu, serta menarik persetujuan kapan saja.',
+  },
+  {
+    number: '06',
+    icon: 'lucide:cookie',
+    title: 'Cookie',
+    description:
+      'Dipakai agar kamu tetap masuk dan untuk memahami cara layanan dipakai. Bisa diatur lewat browser.',
+  },
+];
+
+const TERMS_ITEMS = [
+  {
+    number: '01',
+    icon: 'lucide:contact',
+    title: 'Usia dan akun',
+    description:
+      'Minimal berusia 13/17/18 tahun, atau pakai dengan izin orang tua atau wali. Jaga kata sandimu, karena kamu bertanggung jawab atas aktivitas di akunmu.',
+  },
+  {
+    number: '02',
+    icon: 'lucide:shield',
+    title: 'Pakai dengan wajar',
+    description:
+      'Jangan dipakai untuk penipuan, hoaks, pelecehan, konten kekerasan atau eksploitasi anak, meniru orang lain, atau mengganggu sistem kami.',
+  },
+  {
+    number: '03',
+    icon: 'lucide:power',
+    title: 'Akun bisa ditutup',
+    description:
+      'Kamu boleh berhenti kapan saja. Kami boleh menangguhkan akun yang melanggar ketentuan.',
+  },
+  {
+    number: '04',
+    icon: 'lucide:scale',
+    title: 'Tanggung jawab',
+    description:
+      'Layanan diberikan apa adanya. Sejauh diizinkan hukum, kami tidak bertanggung jawab atas kerugian tidak langsung dari pemakaian Hearo AI.',
+  },
+];
+
 export default function LandingPage({
   onNavigateToLogin,
   onNavigateToRegister,
@@ -310,6 +387,7 @@ export default function LandingPage({
   const [activeNav, setActiveNav] = useState('beranda');
   const [selectedItem, setSelectedItem] = useState(null); // { type: 'Huruf' | 'Angka', value: 'A' | '0' }
   const [heroPreviewChar, setHeroPreviewChar] = useState('A');
+  const [legalTab, setLegalTab] = useState(null); // null | 'privacy' | 'terms'
 
   const selectedDetail = useMemo(() => {
     if (!selectedItem) return null;
@@ -328,6 +406,7 @@ export default function LandingPage({
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setSelectedItem(null);
+        setLegalTab(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -335,6 +414,7 @@ export default function LandingPage({
   }, []);
 
   useEffect(() => {
+    if (legalTab) return;
     const sections = NAV_ITEMS.map(({ id }) => document.getElementById(id)).filter(Boolean);
     const visibleSections = new Set();
     const observer = new IntersectionObserver(
@@ -358,7 +438,7 @@ export default function LandingPage({
 
     sections.forEach((section) => observer.observe(section));
     return () => observer.disconnect();
-  }, []);
+  }, [legalTab]);
 
   const scrollToSection = (sectionId) => {
     setActiveNav(sectionId);
@@ -368,6 +448,11 @@ export default function LandingPage({
     }
   };
 
+  const openLegalDocument = (tab) => {
+    setLegalTab(tab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handlePrimaryAction = () => {
     if (currentUser && onNavigateToDashboard) {
       onNavigateToDashboard();
@@ -375,6 +460,136 @@ export default function LandingPage({
       onNavigateToLogin?.();
     }
   };
+
+  // ================= TAMPILAN KEBIJAKAN PRIVASI & KETENTUAN LAYANAN =================
+  if (legalTab === 'privacy' || legalTab === 'terms') {
+    const isPrivacy = legalTab === 'privacy';
+    const items = isPrivacy ? PRIVACY_ITEMS : TERMS_ITEMS;
+
+    return (
+      <div className="min-h-screen bg-white text-[#102A43] font-sans selection:bg-[#FCD34D] selection:text-[#102A43]">
+        {/* Top Tab Navigation Bar */}
+        <header className="sticky top-0 z-30 bg-white border-b border-slate-200/90">
+          <div className="max-w-5xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-6 sm:gap-8">
+              <button
+                type="button"
+                onClick={() => setLegalTab('privacy')}
+                className={`text-xs sm:text-sm pb-1 transition cursor-pointer ${
+                  isPrivacy
+                    ? 'font-extrabold text-[#102A43] border-b-2 border-[#102A43]'
+                    : 'font-medium text-slate-600 hover:text-[#102A43]'
+                }`}
+              >
+                Kebijakan Privasi
+              </button>
+              <button
+                type="button"
+                onClick={() => setLegalTab('terms')}
+                className={`text-xs sm:text-sm pb-1 transition cursor-pointer ${
+                  !isPrivacy
+                    ? 'font-extrabold text-[#102A43] border-b-2 border-[#102A43]'
+                    : 'font-medium text-slate-600 hover:text-[#102A43]'
+                }`}
+              >
+                Ketentuan Layanan
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setLegalTab(null)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-[#102A43] hover:bg-slate-50 transition cursor-pointer print:hidden"
+            >
+              <Icon icon="lucide:arrow-left" className="w-3.5 h-3.5" />
+              <span>Kembali</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Main Document Content */}
+        <main className="max-w-5xl mx-auto px-4 sm:px-8 py-10 sm:py-12 space-y-6">
+          {/* Document Header */}
+          <div className="space-y-1.5">
+            <h1 className="text-2xl sm:text-4xl font-extrabold text-[#102A43] tracking-tight">
+              {isPrivacy ? 'Kebijakan Privasi' : 'Ketentuan Layanan'}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500">
+              {isPrivacy
+                ? 'Kebijakan Privasi Hearo AI — Komitmen kami dalam melindungi data pribadi Anda.'
+                : 'Ketentuan Layanan Hearo AI — Panduan dan kesepakatan penggunaan platform kami.'}
+            </p>
+          </div>
+
+          <hr className="border-slate-200/80" />
+
+          {/* Statement Banner Card */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs flex items-start gap-4">
+            <div className="w-10 h-10 rounded-xl bg-slate-100 text-[#102A43] flex items-center justify-center shrink-0 mt-0.5">
+              <Icon icon="lucide:shield-check" className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-sm sm:text-base font-extrabold text-[#102A43]">
+                {isPrivacy
+                  ? 'Pernyataan Komitmen Privasi'
+                  : 'Pernyataan Kesepakatan Pengguna'}
+              </h2>
+              <p className="text-xs sm:text-[13px] text-slate-500 leading-relaxed">
+                {isPrivacy
+                  ? 'Privasimu adalah prioritas kami di Hearo AI. Kami berkomitmen menjaga transparansi mengenai bagaimana data kamu dikumpulkan, dikelola, dan dilindungi sesuai standar perundang-undangan Republik Indonesia dan tolok ukur keamanan siber global.'
+                  : 'Dengan mencentang kotak persetujuan atau memakai Hearo AI, kamu setuju dengan hal-hal berikut. Hearo AI dijalankan oleh Hearo.'}
+              </p>
+            </div>
+          </div>
+
+          {/* Numbered Cards Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+            {items.map((item) => (
+              <div
+                key={item.number}
+                className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-3"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="text-xl sm:text-2xl font-extrabold text-[#102A43]">
+                    {item.number}
+                  </span>
+                  <span className="w-7 h-7 rounded-lg bg-slate-100 text-[#102A43] flex items-center justify-center">
+                    <Icon icon={item.icon} className="w-4 h-4" />
+                  </span>
+                </div>
+
+                <h3 className="text-base sm:text-lg font-extrabold text-[#102A43]">
+                  {item.title}
+                </h3>
+
+                <p className="text-xs sm:text-[13px] text-slate-500 leading-relaxed">
+                  {item.description}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          {/* Download PDF Action Card */}
+          <div className="pt-2 print:hidden">
+            <div className="inline-block rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-[#102A43] transition cursor-pointer"
+              >
+                <Icon icon="lucide:download" className="w-4 h-4" />
+                <span>
+                  {isPrivacy
+                    ? 'Unduh Salinan Kebijakan (PDF)'
+                    : 'Unduh Salinan Ketentuan (PDF)'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-white text-[#102A43] font-sans selection:bg-[#FCD34D] selection:text-[#102A43]">
@@ -604,7 +819,7 @@ export default function LandingPage({
             {FEATURES.map((feat) => (
               <div
                 key={feat.title}
-                className="bg-white rounded-[22px] p-6 border border-slate-200/80 hover:border-[#007EDA]/40 hover:shadow-md transition flex flex-col justify-between"
+                className="bg-white rounded-[22px] p-6 border border-slate-200/80 shadow-sm hover:border-[#007EDA]/40 hover:shadow-md transition flex flex-col justify-between"
               >
                 <div>
                   <div className="w-12 h-12 rounded-2xl bg-[#007EDA] text-white flex items-center justify-center mb-5 shadow-xs">
@@ -648,8 +863,9 @@ export default function LandingPage({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-            <div className="rounded-[24px] border border-[#DCE7F9] bg-white p-6 shadow-xs sm:p-8 lg:col-span-7">
+          <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
+            {/* Card Huruf A-Z */}
+            <div className="flex flex-col rounded-[24px] border border-[#DCE7F9] bg-white p-6 shadow-[0_12px_30px_rgba(16,42,67,0.08)] transition-shadow hover:shadow-[0_16px_36px_rgba(16,42,67,0.12)] sm:p-8 lg:col-span-7">
               <div className="mb-6 flex items-center gap-2 text-sm font-bold text-[#102A43] sm:text-base">
                 <Icon icon="lucide:layout-grid" className="h-4 w-4 text-[#007EDA]" />
                 <span>Huruf A–Z</span>
@@ -661,7 +877,7 @@ export default function LandingPage({
                     key={letter}
                     type="button"
                     onClick={() => setSelectedItem({ type: 'Huruf', value: letter })}
-                    className={`flex aspect-square items-center justify-center rounded-2xl bg-[#FCD34D] text-sm font-extrabold text-[#102A43] shadow-2xs transition hover:bg-[#FBBF24] active:scale-95 sm:text-lg ${
+                    className={`flex aspect-square items-center justify-center rounded-2xl bg-[#FCD34D] text-sm font-extrabold text-[#102A43] shadow-[0_4px_10px_rgba(16,42,67,0.12)] transition hover:-translate-y-0.5 hover:bg-[#FBBF24] hover:shadow-[0_6px_14px_rgba(16,42,67,0.18)] active:scale-95 cursor-pointer sm:text-lg ${
                       letter === 'V' ? 'col-start-2' : ''
                     }`}
                   >
@@ -671,25 +887,28 @@ export default function LandingPage({
               </div>
             </div>
 
-            <div className="rounded-[24px] border border-[#DCE7F9] bg-white p-6 shadow-xs sm:p-8 lg:col-span-5">
+            {/* Card Angka 0-9 (Tinggi disamakan dengan Huruf A-Z) */}
+            <div className="flex flex-col rounded-[24px] border border-[#DCE7F9] bg-white p-6 shadow-[0_12px_30px_rgba(16,42,67,0.08)] transition-shadow hover:shadow-[0_16px_36px_rgba(16,42,67,0.12)] sm:p-8 lg:col-span-5">
               <div className="mb-6 flex items-center gap-2 text-sm font-bold text-[#102A43] sm:text-base">
                 <Icon icon="lucide:layout-grid" className="h-4 w-4 text-[#007EDA]" />
                 <span>Angka 0–9</span>
               </div>
 
-              <div className="grid grid-cols-4 gap-2.5 sm:gap-3.5">
-                {NUMBERS.map((num) => (
-                  <button
-                    key={num}
-                    type="button"
-                    onClick={() => setSelectedItem({ type: 'Angka', value: num })}
-                    className={`flex aspect-square items-center justify-center rounded-2xl bg-[#FCD34D] text-sm font-extrabold text-[#102A43] shadow-2xs transition hover:bg-[#FBBF24] active:scale-95 sm:text-lg ${
-                      num === '8' ? 'col-start-2' : ''
-                    }`}
-                  >
-                    {num}
-                  </button>
-                ))}
+              <div className="flex flex-1 flex-col justify-center">
+                <div className="grid grid-cols-4 gap-2.5 sm:gap-3.5">
+                  {NUMBERS.map((num) => (
+                    <button
+                      key={num}
+                      type="button"
+                      onClick={() => setSelectedItem({ type: 'Angka', value: num })}
+                      className={`flex aspect-square items-center justify-center rounded-2xl bg-[#FCD34D] text-sm font-extrabold text-[#102A43] shadow-[0_4px_10px_rgba(16,42,67,0.12)] transition hover:-translate-y-0.5 hover:bg-[#FBBF24] hover:shadow-[0_6px_14px_rgba(16,42,67,0.18)] active:scale-95 cursor-pointer sm:text-lg ${
+                        num === '8' ? 'col-start-2' : ''
+                      }`}
+                    >
+                      {num}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -722,13 +941,12 @@ export default function LandingPage({
             </svg>
 
             {/* Phone Frame Preview */}
-            <div className="w-28 sm:w-32 h-44 sm:h-48 rounded-[22px] bg-[#0F263E] border-[4px] border-[#1E3B5A] flex flex-col items-center justify-center gap-2.5 shadow-xl shrink-0">
-              <div className="w-12 h-12 rounded-2xl bg-[#007EDA] flex items-center justify-center shadow-md">
-                <HearoLogo variant="icon" className="[&_svg]:w-8 [&_svg]:h-8 [&_img]:w-8 [&_img]:h-8" />
-              </div>
-              <span className="text-sm font-extrabold tracking-tight text-white">
-                Hearo
-              </span>
+            <div className="w-32 sm:w-36 h-56 sm:h-64 rounded-[24px] bg-[#0F263E] border-[4px] border-[#1E3B5A] overflow-hidden shadow-xl shrink-0">
+              <img
+                src={mobileAppImg}
+                alt="Tampilan Aplikasi Mobile Hearo"
+                className="w-full h-full object-cover object-top"
+              />
             </div>
 
             {/* Banner Copy */}
@@ -784,7 +1002,7 @@ export default function LandingPage({
             {ROLES.map((item) => (
               <div
                 key={item.title}
-                className={`bg-white rounded-[24px] p-7 border border-[#DCE7F9] border-t-[5px] ${item.borderColor} shadow-xs flex flex-col justify-between`}
+                className={`bg-white rounded-[24px] p-7 border border-[#DCE7F9] border-t-[5px] ${item.borderColor} shadow-sm flex flex-col justify-between`}
               >
                 <div>
                   <div
@@ -843,7 +1061,7 @@ export default function LandingPage({
               {STEPS.map((step) => (
                 <div
                   key={step.number}
-                  className="bg-white rounded-[22px] p-7 border border-slate-200/80 shadow-2xs"
+                  className="bg-white rounded-[22px] p-7 border border-slate-200/80 shadow-xs"
                 >
                   <div className="w-10 h-10 rounded-xl bg-[#FCD34D] text-[#102A43] font-extrabold text-sm flex items-center justify-center mb-5">
                     {step.number}
@@ -915,6 +1133,13 @@ export default function LandingPage({
                   WhatsApp
                 </a>
               </p>
+
+              {/* Identitas Tim, Prodi & Mitra Sekolah */}
+              <div className="pt-1 space-y-1 text-xs text-white/85">
+                <p className="font-semibold text-white">Tim Demikian</p>
+                <p>Program Studi Teknologi Rekayasa Perangkat Lunak</p>
+                <p>Sekolah Luar Biasa Dharma Bhakti Dharma Pertiwi</p>
+              </div>
             </div>
 
             {/* Navigasi Column */}
@@ -983,14 +1208,22 @@ export default function LandingPage({
                   </a>
                 </li>
                 <li>
-                  <a href="#tentang" className="hover:underline">
+                  <button
+                    type="button"
+                    onClick={() => openLegalDocument('terms')}
+                    className="hover:underline cursor-pointer text-left"
+                  >
                     Ketentuan Layanan
-                  </a>
+                  </button>
                 </li>
                 <li>
-                  <a href="#tentang" className="hover:underline">
+                  <button
+                    type="button"
+                    onClick={() => openLegalDocument('privacy')}
+                    className="hover:underline cursor-pointer text-left"
+                  >
                     Kebijakan Privasi
-                  </a>
+                  </button>
                 </li>
               </ul>
             </div>

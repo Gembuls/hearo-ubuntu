@@ -180,6 +180,32 @@ docker run --rm -v hearo_app_storage:/data -v "$PWD":/backup alpine \
 - Jangan mengubah `API_PREFIX` dari `api` kecuali `Caddyfile` ikut diubah.
 - Firewall: pastikan port 80 terbuka, mis. `sudo ufw allow 80/tcp`.
 
+## Optimasi untuk server 1 GB RAM
+
+Realtime di Hearo memakai **polling ringan**, bukan WebSocket/SSE. WebSocket
+butuh proses PHP yang hidup terus dan cepat menghabiskan RAM 1 GB. Dengan
+polling:
+
+- Frontend cek `/api/sync` tiap **10 detik** saat membuka menu kelas, **30 detik**
+  di halaman lain, dan berhenti saat tab tidak aktif/offline.
+- `/api/sync` hanya mengirim jumlah & versi konten. Kalau tidak ada perubahan,
+  server membalas **304 tanpa body**.
+- Hasil `/api/sync` di-cache 5 detik di file, jadi puluhan siswa yang polling
+  bersamaan tidak selalu menekan database.
+- Data materi/kuis baru diambil ulang kalau versinya berubah, tanpa reload.
+
+Image backend sudah memakai PHP-FPM **ondemand** dengan maksimal **4 worker**,
+dan MySQL dibatasi buffer pool 256 MB + performance_schema mati. Untuk
+deployment yang `.env`-nya sudah ada (tidak ikut ter-update), ubah manual:
+
+```env
+SESSION_DRIVER=file
+CACHE_STORE=file
+```
+
+lalu jalankan `./deploy.sh` agar container dibuat ulang dengan setelan baru.
+Pantau pemakaian dengan `docker stats` atau `free -h`.
+
 ## Troubleshooting
 
 | Gejala | Cek |

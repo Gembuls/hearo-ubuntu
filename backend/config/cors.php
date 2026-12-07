@@ -39,7 +39,7 @@ return [
 
     'allowed_headers' => ['*'], // Izinkan semua header (termasuk Authorization Bearer)
 
-    'exposed_headers' => [],
+    'exposed_headers' => ['ETag'], // Agar polling /sync bisa memakai ETag saat dev lintas origin
 
     'max_age' => 0,
 
