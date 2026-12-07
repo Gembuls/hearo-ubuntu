@@ -132,6 +132,28 @@ export const INITIAL_QUIZZES = [
   },
 ];
 
+// Soal susun kata baru dianggap selesai jika jumlah kata yang disusun
+// mencapai jumlah kata pada kalimat benar. Soal pilihan ganda cukup dipilih.
+const countSentenceWords = (sentence) =>
+  String(sentence || '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+
+const isQuestionAnswered = (question, answer) => {
+  if (question.type === 'word_order') {
+    if (!Array.isArray(answer) || answer.length === 0) return false;
+    const expectedWords =
+      countSentenceWords(question.correctSentence) ||
+      question.wordBank?.length ||
+      1;
+    return answer.length >= expectedWords;
+  }
+
+  return Boolean(answer);
+};
+
 export default function StudentQuizView({
   initialQuizzes = INITIAL_QUIZZES,
   onComplete,
@@ -148,7 +170,6 @@ export default function StudentQuizView({
 
   // Jawaban user per soal: { [questionId]: 'A' | ['Kakak', 'bermain', ...] }
   const [userAnswers, setUserAnswers] = useState({});
-  const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [latestResult, setLatestResult] = useState(null);
 
   useEffect(() => {
@@ -187,7 +208,6 @@ export default function StudentQuizView({
     setActiveQuizId(quiz.id);
     setCurrentQuestionIdx(0);
     setUserAnswers({});
-    setShowConfirmModal(false);
     setLatestResult(null);
     setViewMode('taking');
   };
@@ -226,32 +246,23 @@ export default function StudentQuizView({
   // Hitung berapa soal yang sudah dijawab
   const getAnsweredCount = (quiz) => {
     if (!quiz) return 0;
-    return quiz.questions.filter((q) => {
-      const ans = userAnswers[q.id];
-      if (q.type === 'word_order') {
-        return Array.isArray(ans) && ans.length > 0;
-      }
-      return Boolean(ans);
-    }).length;
+    return quiz.questions.filter((q) =>
+      isQuestionAnswered(q, userAnswers[q.id])
+    ).length;
   };
 
-  // Klik tombol Kumpulkan Jawaban
+  // Klik tombol Kumpulkan Jawaban (hanya boleh saat semua soal selesai)
   const handleAttemptSubmit = () => {
     if (!activeQuiz) return;
     const answeredCount = getAnsweredCount(activeQuiz);
-    const unansweredCount = activeQuiz.questions.length - answeredCount;
+    if (answeredCount < activeQuiz.questions.length) return;
 
-    if (unansweredCount > 0) {
-      setShowConfirmModal(true);
-    } else {
-      finalizeSubmission();
-    }
+    finalizeSubmission();
   };
 
   // Hitung Skor & Tampilkan Pembahasan
   const finalizeSubmission = async () => {
     if (!activeQuiz) return;
-    setShowConfirmModal(false);
 
     let correctCount = 0;
     const reviewItems = activeQuiz.questions.map((q, idx) => {
@@ -607,11 +618,10 @@ export default function StudentQuizView({
           <div className="flex items-center gap-2 pt-1">
             {activeQuiz.questions.map((qItem, idx) => {
               const isCurrent = idx === currentQuestionIdx;
-              const isAnswered =
-                qItem.type === 'word_order'
-                  ? Array.isArray(userAnswers[qItem.id]) &&
-                    userAnswers[qItem.id].length > 0
-                  : Boolean(userAnswers[qItem.id]);
+              const isAnswered = isQuestionAnswered(
+                qItem,
+                userAnswers[qItem.id]
+              );
 
               return (
                 <button
@@ -792,8 +802,8 @@ export default function StudentQuizView({
             <span>Sebelumnya</span>
           </button>
 
-          <div className="flex items-center gap-3">
-            {currentQuestionIdx < totalQuestions - 1 && (
+          <div className="flex flex-col items-end gap-1.5">
+            {currentQuestionIdx < totalQuestions - 1 ? (
               <button
                 type="button"
                 onClick={() =>
@@ -806,61 +816,36 @@ export default function StudentQuizView({
                 <span>Berikutnya</span>
                 <Icon icon="lucide:chevron-right" className="w-4 h-4" />
               </button>
-            )}
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={handleAttemptSubmit}
+                  disabled={unansweredCount > 0}
+                  title={
+                    unansweredCount > 0
+                      ? `Selesaikan ${unansweredCount} soal lagi sebelum mengumpulkan jawaban.`
+                      : 'Kumpulkan jawaban'
+                  }
+                  className={`px-5 py-2.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 transition ${
+                    unansweredCount > 0
+                      ? 'bg-slate-200/70 text-slate-400 cursor-not-allowed'
+                      : 'bg-[#EAB308] hover:bg-[#CA8A04] text-[#102A43] shadow-xs cursor-pointer'
+                  }`}
+                >
+                  <Icon icon="lucide:send-horizontal" className="w-4 h-4" />
+                  <span>Kumpulkan Jawaban</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={handleAttemptSubmit}
-              className="px-5 py-2.5 rounded-xl bg-[#EAB308] hover:bg-[#CA8A04] text-[#102A43] text-xs font-extrabold inline-flex items-center gap-2 shadow-xs transition cursor-pointer"
-            >
-              <Icon icon="lucide:send-horizontal" className="w-4 h-4" />
-              <span>Kumpulkan Jawaban</span>
-            </button>
+                {unansweredCount > 0 && (
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    Selesaikan {unansweredCount} soal lagi untuk mengumpulkan.
+                  </span>
+                )}
+              </>
+            )}
           </div>
         </div>
-
-        {/* ================= MODAL KONFIRMASI BELUM DIJAWAB ================= */}
-        {showConfirmModal && (
-          <div
-            onClick={() => setShowConfirmModal(false)}
-            className="fixed inset-0 bg-[#102A43]/50 backdrop-blur-xs z-50 flex items-center justify-center p-4"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl max-w-sm w-full p-7 text-center shadow-2xl space-y-4"
-            >
-              <div className="w-14 h-14 rounded-full bg-[#FCD34D] text-[#102A43] flex items-center justify-center mx-auto">
-                <Icon icon="lucide:alert-triangle" className="w-7 h-7" />
-              </div>
-
-              <div className="space-y-1">
-                <h4 className="text-base font-extrabold text-[#102A43]">
-                  Masih ada {unansweredCount} soal belum dijawab.
-                </h4>
-                <p className="text-xs text-slate-500">
-                  Tetap kumpulkan jawaban?
-                </p>
-              </div>
-
-              <div className="flex items-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmModal(false)}
-                  className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#102A43] text-xs font-extrabold transition cursor-pointer"
-                >
-                  Kembali
-                </button>
-                <button
-                  type="button"
-                  onClick={finalizeSubmission}
-                  className="flex-1 py-2.5 rounded-xl bg-[#007EDA] hover:bg-[#0066B2] text-white text-xs font-extrabold transition cursor-pointer"
-                >
-                  Kumpulkan
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     );
   }
