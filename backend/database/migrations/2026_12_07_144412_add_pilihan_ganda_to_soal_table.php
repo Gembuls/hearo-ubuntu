@@ -8,16 +8,33 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('soal', function (Blueprint $table) {
-            $table->string('tipe_soal', 20)->default('susun_kata')->after('id_kuis');
-            $table->json('opsi_jawaban')->nullable()->after('kalimat_benar');
-        });
+        // Idempoten: aman dijalankan di server yang kolomnya sudah ditambahkan
+        // manual sebelum migrasi ini tercatat.
+        if (! Schema::hasColumn('soal', 'tipe_soal')) {
+            Schema::table('soal', function (Blueprint $table) {
+                $table->string('tipe_soal', 20)->default('susun_kata')->after('id_kuis');
+            });
+        }
+
+        if (! Schema::hasColumn('soal', 'opsi_jawaban')) {
+            Schema::table('soal', function (Blueprint $table) {
+                $table->json('opsi_jawaban')->nullable()->after('kalimat_benar');
+            });
+        }
     }
 
     public function down(): void
     {
-        Schema::table('soal', function (Blueprint $table) {
-            $table->dropColumn(['tipe_soal', 'opsi_jawaban']);
-        });
+        if (Schema::hasColumn('soal', 'tipe_soal')) {
+            Schema::table('soal', function (Blueprint $table) {
+                $table->dropColumn('tipe_soal');
+            });
+        }
+
+        if (Schema::hasColumn('soal', 'opsi_jawaban')) {
+            Schema::table('soal', function (Blueprint $table) {
+                $table->dropColumn('opsi_jawaban');
+            });
+        }
     }
 };
